@@ -1,5 +1,6 @@
 /* v1.9: smart scale (Xiaomi Mi Body Composition Scale 2) — weigh screen in the app, weight & body composition
-   charts and table, profile (height / birth / sex) for the composition formulas. Composition is computed on the server. */
+   charts and table, profile (height / birth / sex) for the composition formulas. Composition is computed on the server.
+   v1.18.2: the dynamics chart gives weight, muscle and fat each its own auto-scaled Y-axis (green muscle axis on the left). */
 (function () {
   'use strict';
   const { api, Store, isNative } = window.FT;
@@ -120,27 +121,68 @@
       '<div class="cards">' + it.map(([v, k, x]) => `<div class="card"><div class="v">${v}</div><div class="k">${k}</div>${x || ''}</div>`).join('') + '</div>';
     $('scaleProfileHint').classList.toggle('hidden', !!(prof && prof.complete));
   }
+  /**
+   * Auto-scale a Y-axis around the visible points: pad the range (at least 0.4 units or 15%),
+   * then snap min/max to a clean step so small changes in weight or muscle stay visible.
+   */
+  function niceAxis(values) {
+    const ys = (values || []).map((p) => (p && typeof p === 'object' ? p.y : p)).filter((v) => v != null && isFinite(v));
+    if (!ys.length) return null;
+    let lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys);
+    const mid = (lo + hi) / 2;
+    let span = hi - lo;
+    const padAbs = Math.max(span * 0.15, 0.4, Math.abs(mid) * 0.004);
+    if (span < 1e-6) { lo = mid - padAbs; hi = mid + padAbs; } else { lo -= padAbs; hi += padAbs; }
+    span = hi - lo;
+    const raw = span / 5;
+    const mag = Math.pow(10, Math.floor(Math.log(raw) / Math.LN10));
+    const r = raw / mag;
+    const step = (r <= 1 ? 1 : r <= 2 ? 2 : r <= 2.5 ? 2.5 : r <= 5 ? 5 : 10) * mag;
+    return { min: Math.floor(lo / step) * step, max: Math.ceil(hi / step) * step, step: step };
+  }
+  function yScale(color, title, range, position, weight, grid, compact) {
+    const dec = !range ? 1 : range.step >= 1 ? 0 : range.step >= 0.1 ? 1 : 2;
+    return {
+      position: position, weight: weight || 0, display: !!range,
+      min: range ? range.min : undefined, max: range ? range.max : undefined,
+      title: { display: !!range && !compact, text: title, color: color, font: { size: 11 }, padding: 4 },
+      ticks: {
+        color: color, stepSize: range ? range.step : undefined, maxTicksLimit: 6,
+        font: { size: compact ? 9 : 10 }, padding: compact ? 2 : 3,
+        callback: (v) => (typeof v === 'number' && isFinite(v) ? Number(v).toFixed(dec).replace('.', ',') : ''),
+      },
+      grid: { drawOnChartArea: !!grid, color: 'rgba(255,255,255,.06)' },
+      border: { color: color },
+    };
+  }
   function chart(items) {
     if (!window.Chart) return;
     const el = $('scaleChart'); if (!el) return;
     if (charts.w) charts.w.destroy();
     const pts = (k, f) => items.filter((w) => f(w) != null).map((w) => ({ x: w.t, y: f(w) }));
+    const wPts = pts('w', (w) => w.weight_kg);
+    const fPts = pts('f', (w) => w.comp && w.comp.fat_pct);
+    const mPts = pts('m', (w) => w.comp && w.comp.muscle_kg);
     const ds = [
-      { label: 'вес, кг', data: pts('w', (w) => w.weight_kg), borderColor: '#3fa7ff', backgroundColor: '#3fa7ff', yAxisID: 'yW', tension: 0.2, pointRadius: 3 },
-      { label: 'жир, %', data: pts('f', (w) => w.comp && w.comp.fat_pct), borderColor: '#ff6b6b', backgroundColor: '#ff6b6b', yAxisID: 'yP', tension: 0.2, pointRadius: 3 },
-      { label: 'мышцы, кг', data: pts('m', (w) => w.comp && w.comp.muscle_kg), borderColor: '#39d353', backgroundColor: '#39d353', yAxisID: 'yW', tension: 0.2, pointRadius: 3, hidden: false },
+      { label: 'вес, кг', data: wPts, borderColor: '#3fa7ff', backgroundColor: '#3fa7ff', yAxisID: 'yW', tension: 0.2, pointRadius: 3 },
+      { label: 'жир, %', data: fPts, borderColor: '#ff6b6b', backgroundColor: '#ff6b6b', yAxisID: 'yP', tension: 0.2, pointRadius: 3 },
+      { label: 'мышцы, кг', data: mPts, borderColor: '#39d353', backgroundColor: '#39d353', yAxisID: 'yM', tension: 0.2, pointRadius: 3 },
     ];
     const t0 = items[0].t, t1 = items[items.length - 1].t, pad = Math.max(12 * 3600e3, (t1 - t0) * 0.03);
-    const allW = [...ds[0].data, ...ds[2].data].map((p) => p.y);
-    const wMin = Math.min(...allW), wMax = Math.max(...allW);
+    const yW = niceAxis(wPts), yM = niceAxis(mPts), yP = niceAxis(fPts);
+    // on a phone the two left axes would eat half the plot if titles stay long; legend already names the series
+    const compact = (el.parentElement ? el.parentElement.clientWidth : el.clientWidth) < 420;
     charts.w = new Chart(el, {
       type: 'line', data: { datasets: ds },
       options: { maintainAspectRatio: false, animation: false, parsing: false,
-        plugins: { tooltip: { callbacks: { title: (it) => it.length ? when(it[0].parsed.x) : '', label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 1)}` } } },
+        layout: { padding: { top: 2 } },
+        plugins: { tooltip: { callbacks: { title: (it) => it.length ? when(it[0].parsed.x) : '', label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y, 1)}` } },
+          legend: { labels: { boxWidth: 12, font: { size: compact ? 10 : 11 } } } },
         scales: {
-          x: { type: 'linear', min: t0 - pad, max: t1 + pad, ticks: { maxTicksLimit: 8, callback: (v) => new Date(v).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) } },
-          yW: { position: 'left', title: { display: true, text: 'кг', color: '#3fa7ff' }, ticks: { color: '#3fa7ff' }, suggestedMin: wMin - 1, suggestedMax: wMax + 1 },
-          yP: { position: 'right', title: { display: true, text: 'жир, %', color: '#ff6b6b' }, ticks: { color: '#ff6b6b' }, grid: { drawOnChartArea: false }, grace: '20%' },
+          x: { type: 'linear', min: t0 - pad, max: t1 + pad, ticks: { maxTicksLimit: compact ? 5 : 8, font: { size: compact ? 9 : 11 }, callback: (v) => new Date(v).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }) } },
+          yW: yScale('#3fa7ff', compact ? 'кг' : 'вес, кг', yW, 'left', 0, true, compact),
+          yM: yScale('#39d353', compact ? 'кг' : 'мышцы, кг', yM, 'left', 1, false, compact),
+          yP: yScale('#ff6b6b', compact ? '%' : 'жир, %', yP, 'right', 0, false, compact),
         } },
     });
   }

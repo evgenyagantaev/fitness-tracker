@@ -57,6 +57,18 @@ try {
   ok(!(await page.textContent('#scaleTable')).includes('23,50'), 'wrong weighing deleted');
   const c = await page.evaluate(() => { const ch = Chart.getChart('scaleChart'); return ch.data.datasets.map((d) => [d.label, d.data.length]); });
   ok(c[0][1] === 12 && c[1][1] === 11 && c[2][1] === 11, 'chart: weight 12 points, fat & muscle 11 (one weighing had no impedance) ' + JSON.stringify(c));
+  const ax = await page.evaluate(() => {
+    const ch = Chart.getChart('scaleChart');
+    const y = (id) => { const s = ch.scales[id]; return s ? { min: s.min, max: s.max, pos: s.position, color: s.options.ticks.color, left: Math.round(s.left), right: Math.round(s.right) } : null; };
+    return { ids: ch.data.datasets.map((d) => d.yAxisID), yW: y('yW'), yM: y('yM'), yP: y('yP') };
+  });
+  ok(ax.ids.join() === 'yW,yP,yM', 'each series has its own axis: ' + ax.ids.join());
+  ok(ax.yW && ax.yM && ax.yP && ax.yW.pos === 'left' && ax.yM.pos === 'left' && ax.yP.pos === 'right',
+    'layout: weight and muscle on the left, fat on the right');
+  ok(ax.yW.color === '#3fa7ff' && ax.yM.color === '#39d353' && ax.yP.color === '#ff6b6b', 'axis colors: blue / green / red');
+  ok(ax.yW.max - ax.yW.min < 8 && ax.yM.max - ax.yM.min < 8, 'weight and muscle auto-scales are tight around their own data: ' + JSON.stringify({ yW: ax.yW, yM: ax.yM }));
+  ok(ax.yW.min > ax.yM.max, 'weight and muscle ranges are independent (shared axis would flatten both)');
+  ok(ax.yM.right <= ax.yW.left + 1, 'green muscle axis sits to the left of the blue weight axis without overlapping');
   const cards = await page.textContent('#scaleCards');
   ok(/жир, %/.test(cards) && /ИМТ/.test(cards) && !/—\s*жир/.test(cards), 'cards with composition');
   await page.waitForTimeout(300);
