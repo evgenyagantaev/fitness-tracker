@@ -2,9 +2,7 @@ package tech.agantay.fitness;
 
 import android.content.Context;
 import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioFormat;
-import android.media.AudioManager;
 import android.media.AudioTrack;
 import android.os.Build;
 import android.util.Log;
@@ -29,8 +27,9 @@ final class RepVoice {
     private Thread worker;
     private AudioTrack track;
     private int trackRate = 0;
-    private AudioManager am;
-    private AudioFocusRequest focusReq;
+    /** v1.18.3: hold the other app paused this long after a number, so a countdown or a set of reps is one pause */
+    static final long FOCUS_TAIL_MS = 3_000;
+    private final String focusKey = "rep-" + Integer.toHexString(System.identityHashCode(this));
     private final AudioAttributes attrs = new AudioAttributes.Builder()
         .setUsage(AudioAttributes.USAGE_ASSISTANCE_NAVIGATION_GUIDANCE).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build();
 
@@ -38,12 +37,10 @@ final class RepVoice {
 
     boolean hasClips() { return clips.hasClips(); }
 
-    /** start the worker, take audio focus (ducking), pre-decode the first numbers in the background */
+    /** start the worker, pre-decode the first numbers in the background. Focus is taken per number (see say), not per session. */
     synchronized void start() {
         if (running) return;
         running = true;
-        am = (AudioManager) app.getSystemService(Context.AUDIO_SERVICE);
-        requestFocus();
         worker = new Thread(this::loop, "rep-voice");
         worker.setPriority(Thread.MAX_PRIORITY - 1);
         worker.start();
@@ -53,7 +50,7 @@ final class RepVoice {
     synchronized void stop() {
         running = false;
         synchronized (lock) { want = 0; lock.notifyAll(); }
-        abandonFocus();
+        VoiceFocus.get(app).drop(focusKey);
     }
 
     /** say this number now (cuts the previous one if it is still being spoken) */
@@ -106,6 +103,9 @@ final class RepVoice {
                 }
                 ClipPlayer.Pcm p = pcm(n);
                 if (p == null) { VoiceSpeaker.get(app).sayNow(RuNum.words(n)); continue; }
+                long clipMs = p.pcm.length * 1000L / Math.max(1, p.sampleRate);
+                long settle = VoiceFocus.get(app).holdFor(focusKey, clipMs + FOCUS_TAIL_MS);
+                if (settle > 0) Thread.sleep(settle);   // the player had focus: let it pause before the number starts
                 try {
                     ensureTrack(p.sampleRate);
                     int off = 0;
@@ -126,21 +126,4 @@ final class RepVoice {
         }
     }
 
-    private void requestFocus() {
-        try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setWillPauseWhenDucked(false).build();
-                am.requestAudioFocus(focusReq);
-            } else {
-                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
-            }
-        } catch (Exception e) { Log.w(TAG, "focus", e); }
-    }
-    private void abandonFocus() {
-        try {
-            if (am == null) return;
-            if (Build.VERSION.SDK_INT >= 26) { if (focusReq != null) am.abandonAudioFocusRequest(focusReq); }
-            else am.abandonAudioFocus(null);
-        } catch (Exception ignored) {}
-    }
 }

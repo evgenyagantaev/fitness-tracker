@@ -4,7 +4,6 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.media.AudioAttributes;
-import android.media.AudioFocusRequest;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -54,7 +53,9 @@ final class VoiceSpeaker {
     private volatile String ttsStatus = "idle", ttsEngine = null, ttsVoiceName = null, ttsVoiceGender = null;
     private final AudioManager am;
     private final PowerManager.WakeLock playWakeLock;
-    private AudioFocusRequest focusReq;
+    /** v1.18.3: audio focus goes through VoiceFocus (GAIN_TRANSIENT → other apps pause) */
+    static final String FOCUS_KEY = "speech";
+    static final long FOCUS_TAIL_MS = 1_500;
     private VoiceQueue.Item current;
     private String currentId;
     private long currentSince;
@@ -238,10 +239,11 @@ final class VoiceSpeaker {
             String id = "c" + (++utt);
             q.started(it); current = it; currentId = id; currentSince = now;
             acquirePlayWakeLock();
-            requestFocus();
+            long settle = VoiceFocus.get(app).acquire(FOCUS_KEY);
             Log.i(TAG, "say[" + kindTag(it) + ",clips=" + clips.size() + "]: " + it.text);
-            EventLog.add("voice start " + kindTag(it) + " key=" + it.key + " waited=" + (now - it.at) + "ms via=clips");
-            clipPlayer.playAsync(clips, attrs, () -> h.post(() -> finished(id)), () -> h.post(() -> fallbackTts(it, id)));
+            EventLog.add("voice start " + kindTag(it) + " key=" + it.key + " waited=" + (now - it.at) + "ms via=clips settle=" + settle);
+            Runnable play = () -> clipPlayer.playAsync(clips, attrs, () -> h.post(() -> finished(id)), () -> h.post(() -> fallbackTts(it, id)));
+            if (settle > 0) h.postDelayed(play, settle); else play.run();
             return;
         }
 
@@ -260,8 +262,8 @@ final class VoiceSpeaker {
         String id = "u" + (++utt);
         q.started(it); current = it; currentId = id; currentSince = now;
         acquirePlayWakeLock();
-        requestFocus();
-        speakTts(it, id);
+        long settle = VoiceFocus.get(app).acquire(FOCUS_KEY);
+        if (settle > 0) h.postDelayed(() -> { if (id.equals(currentId)) speakTts(it, id); }, settle); else speakTts(it, id);
     }
     private final Runnable pumpRun = this::pump;
 
@@ -287,7 +289,8 @@ final class VoiceSpeaker {
         currentId = null;
         releasePlayWakeLock();
         q.done(SystemClock.elapsedRealtime());
-        abandonFocus();
+        // keep the other app paused a little: an event phrase queued right behind this one (≥1.2 s gap) continues the same pause
+        VoiceFocus.get(app).release(FOCUS_KEY, FOCUS_TAIL_MS);
         pump();
     }
 
@@ -299,20 +302,4 @@ final class VoiceSpeaker {
         try { if (playWakeLock != null && playWakeLock.isHeld()) playWakeLock.release(); } catch (Exception ignored) {}
     }
 
-    private void requestFocus() {
-        try {
-            if (Build.VERSION.SDK_INT >= 26) {
-                focusReq = new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK).setAudioAttributes(attrs).setWillPauseWhenDucked(false).build();
-                am.requestAudioFocus(focusReq);
-            } else {
-                am.requestAudioFocus(null, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK);
-            }
-        } catch (Exception e) { Log.w(TAG, "focus", e); }
-    }
-    private void abandonFocus() {
-        try {
-            if (Build.VERSION.SDK_INT >= 26) { if (focusReq != null) am.abandonAudioFocusRequest(focusReq); }
-            else am.abandonAudioFocus(null);
-        } catch (Exception ignored) {}
-    }
 }

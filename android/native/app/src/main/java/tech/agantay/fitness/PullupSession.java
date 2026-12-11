@@ -163,6 +163,7 @@ final class PullupSession implements SensorEventListener {
 
     private void beep() {
         try {
+            VoiceFocus.get(ctx).holdFor("beep", 900);   // v1.18.3: media stays paused through «один» → beep → first rep
             ToneGenerator tg = new ToneGenerator(AudioManager.STREAM_MUSIC, 90);
             tg.startTone(ToneGenerator.TONE_PROP_BEEP2, 350);
             h.postDelayed(tg::release, 800);
