@@ -278,7 +278,7 @@
         if ((a ? a.add_run : true) && dayId && w.distance_m > 0) {
           const today = localDate(), rec = Store.view(today), km = Math.round(w.distance_m / 10) / 100;
           const d = rec.distance[dayId] || (rec.distance[dayId] = { km: 0, done: false });
-          d.km = Math.round(((d.km || 0) + km) * 100) / 100; d.done = true; Store.put(rec);
+          d.km = Math.round(((d.km || 0) + km) * 100) / 100; d.done = true; d.t = w.ended_at || Date.now(); Store.put(rec);   // v1.19: time of the workout end
         }
         msg('wkMsg', `Тренировка закрыта автоматически (ты забыл «Стоп»): ${fmtDur(w.duration_s)}, ${(w.distance_m / 1000).toFixed(2)} км. Данные после конца бега сохранены, границы можно поправить в карточке.`);
         any = true;
@@ -531,7 +531,7 @@
     if (a.add_run && dayId && w.distance_m > 0) {   // add to today's «Бег» / «Ходьба»
       const today = localDate(), rec = Store.view(today), km = Math.round(w.distance_m / 10) / 100;
       const d = rec.distance[dayId] || (rec.distance[dayId] = { km: 0, done: false });
-      d.km = Math.round(((d.km || 0) + km) * 100) / 100; d.done = true; Store.put(rec);
+      d.km = Math.round(((d.km || 0) + km) * 100) / 100; d.done = true; d.t = w.ended_at || Date.now(); Store.put(rec);   // v1.19: time of the workout end
     }
     msg('wkMsg', `Сохранено: ${fmtDur(w.duration_s)} (в движении ${fmtDur(w.moving_s)}), ${(w.distance_m / 1000).toFixed(2)} км` +
       (an.pace_s_km ? `, темп ${fmtPace(an.pace_s_km)}/км` : '') + (w.hr.avg ? `, пульс ср. ${Math.round(w.hr.avg)}` : '') +

@@ -206,3 +206,7 @@ select { background: #222; color: #eee; border: 1px solid #444; border-radius: 6
 .hold .hold-fill { position: absolute; left: 0; top: 0; bottom: 0; width: 0; background: rgba(255,255,255,.28); pointer-events: none; }
 .hold .hold-txt { position: relative; }
 .push-set { display: flex; justify-content: space-between; padding: 4px 0; border-bottom: 1px solid #2c2c2c; }
+
+/* v1.19: time of each board entry */
+.cell-time { color: #9fb3c8; font-size: 13px; font-variant-numeric: tabular-nums; flex: none; margin-left: auto; padding: 0 2px; white-space: nowrap; }
+.cell .cell-u { flex: 1; }

@@ -26,7 +26,7 @@
     const applied = load(K_APPLIED, []);
     if (applied.includes(set.id)) return;
     // v1.11: every counted set fills the next free cell; a new empty one appears below it
-    if (!Store.addCell(localDate(new Date(set.t)), 'pushups', set.reps, { id: set.id, src: 'auto' })) return;
+    if (!Store.addCell(localDate(new Date(set.t)), 'pushups', set.reps, { id: set.id, src: 'auto', t: set.t > 0 ? set.t : Date.now() })) return;
     applied.push(set.id); save(K_APPLIED, applied.slice(-500));
   }
   function removeFromBoard(id, date) {
@@ -282,7 +282,8 @@
       todayCells.map((c, i) => {
         const w = c.id ? autoById.get(c.id) : null;
         const mark = c.src === 'auto' ? ' 📲' : '';
-        const when = w ? hm(w.t) : (c.src === 'auto' ? '📲' : 'вручную');
+        const ct = FT.cellTime(c);
+        const when = ct ? FT.fmtHM(ct) : w ? hm(w.t) : (c.src === 'auto' ? '📲' : 'вручную');
         const d = w ? dur(w.duration_s) : '—';
         const pace = w && w.duration_s >= 5 ? Math.round((c.reps - 1) * 60 / w.duration_s) : '—';
         return `<tr><td class="muted">${i + 1}${mark}</td><td><b>${c.reps}</b></td><td>${when}</td><td>${d}</td><td>${pace}</td><td><button class="btn small-btn push-del" data-i="${i}" data-id="${esc(c.id || '')}" data-date="${esc(today)}" title="Удалить подход">✕</button></td></tr>`;

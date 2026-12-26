@@ -26,7 +26,7 @@
     if (!pullExercise()) return;
     const applied = load(K_APPLIED, []);
     if (applied.includes(set.id)) return;
-    if (!Store.addCell(localDate(new Date(set.t)), 'pullups', set.reps, { id: set.id, src: 'auto' })) return;
+    if (!Store.addCell(localDate(new Date(set.t)), 'pullups', set.reps, { id: set.id, src: 'auto', t: set.t > 0 ? set.t : Date.now() })) return;
     applied.push(set.id); save(K_APPLIED, applied.slice(-500));
   }
 
@@ -185,7 +185,8 @@
       todayCells.map((c, i) => {
         const w = c.id ? autoById.get(c.id) : null;
         const mark = c.src === 'auto' ? ' 📲' : '';
-        const when = w ? hm(w.t) : (c.src === 'auto' ? '📲' : 'вручную');
+        const ct = FT.cellTime(c);
+        const when = ct ? FT.fmtHM(ct) : w ? hm(w.t) : (c.src === 'auto' ? '📲' : 'вручную');
         const det = w ? (w.reps === c.reps ? w.reps : `${w.reps} (исправлено)`) : '—';
         return `<tr><td class="muted">${i + 1}${mark}</td><td><b>${c.reps}</b></td><td>${when}</td><td>${w ? dur(w.duration_s) : '—'}</td><td>${esc(det)}</td></tr>`;
       }).join('') + '</table></div><p class="small muted">Исправить число — в ячейке на доске дня (вкладка «Сегодня»).</p>' : '';

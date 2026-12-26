@@ -73,13 +73,15 @@
       base.updated_at = cur.updated_at;
       return base;
     },
-    /** Append a filled cell (manual or auto). Returns false when the day is full. */
+    /** Append a filled cell (manual or auto). v1.19: stamps `t` (ms) unless the caller passes the set's own time. Returns false when the day is full. */
     addCell(date, exId, reps, meta) {
       reps = Math.round(reps);
       if (!(reps >= 1)) return false;
       const r = this.view(date), s = r.sets[exId] || (r.sets[exId] = { cells: [] });
       if (s.cells.length >= 200) return false;
-      s.cells.push(Object.assign({ reps }, meta || {}));
+      const c = Object.assign({ reps }, meta || {});
+      if (!(c.t > 0)) c.t = Date.now();
+      s.cells.push(c);
       this.put(r);
       return true;
     },
@@ -273,5 +275,22 @@
     },
   };
 
-  window.FT = { cellsOf, Store, Sync, api, apiBase, localDate, isNative, DEFAULT_EXERCISES, DEFAULT_CONFIG };
+  /**
+   * v1.19: time of a board cell (ms) or null. Stored `t` wins; an older phone-counted set carries its start time
+   * in its id (pu-<ms>-nnn / pl-<ms>-nnn). Older manual entries have no time: null, nothing is shown.
+   */
+  function cellTime(c) {
+    if (!c) return null;
+    if (c.t > 0) return c.t;
+    const m = typeof c.id === 'string' && /^(?:pu|pl)-(\d{13})-\d+$/.exec(c.id);
+    return m ? Number(m[1]) : null;
+  }
+  /** HH:MM in the device's local time, or '' */
+  function fmtHM(t) {
+    if (!(t > 0)) return '';
+    const d = new Date(t), p = (n) => String(n).padStart(2, '0');
+    return `${p(d.getHours())}:${p(d.getMinutes())}`;
+  }
+
+  window.FT = { cellsOf, cellTime, fmtHM, Store, Sync, api, apiBase, localDate, isNative, DEFAULT_EXERCISES, DEFAULT_CONFIG };
 })();

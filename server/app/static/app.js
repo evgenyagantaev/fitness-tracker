@@ -1,7 +1,7 @@
 /* UI wiring: today checklist, login, settings, reminders, midnight rollover. */
 (function () {
   'use strict';
-  const { Store, Sync, api, localDate, isNative } = window.FT;
+  const { Store, Sync, api, localDate, isNative, cellTime, fmtHM } = window.FT;
   const $ = (id) => document.getElementById(id);
   const WEEKDAYS = ['воскресенье', 'понедельник', 'вторник', 'среда', 'четверг', 'пятница', 'суббота'];
   const MONTHS = ['января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря'];
@@ -31,7 +31,7 @@
         const total = cells.reduce((a, c) => a + c.reps, 0);
         g.insertAdjacentHTML('beforeend', `<div class="ex-title"><span>${esc(e.name)}</span><span class="muted">${cells.length ? `${total} · ${cells.length} ${setWord(cells.length)}` : ''}</span></div>`);
         cells.forEach((c, i) => {
-          g.insertAdjacentHTML('beforeend', `<div class="cell filled" data-i="${i}"><span class="cell-n">${i + 1}</span><input type="number" class="reps" min="0" max="10000" inputmode="numeric" value="${c.reps}"><span class="cell-u">${esc(e.unit || 'раз')}${c.src === 'auto' ? ' 📲' : ''}</span><button class="cell-x" title="Убрать">✕</button></div>`);
+          g.insertAdjacentHTML('beforeend', `<div class="cell filled" data-i="${i}"><span class="cell-n">${i + 1}</span><input type="number" class="reps" min="0" max="10000" inputmode="numeric" value="${c.reps}"><span class="cell-u">${esc(e.unit || 'раз')}${c.src === 'auto' ? ' 📲' : ''}</span>${timeBadge(cellTime(c))}<button class="cell-x" title="Убрать">✕</button></div>`);
           const row = g.lastElementChild, inp = row.querySelector('input.reps');
           inp.addEventListener('change', () => {
             const n = Math.round(parseFloat(String(inp.value).replace(',', '.')) || 0), x = Store.view(currentDate), arr = x.sets[e.id].cells;
@@ -53,14 +53,18 @@
       } else {
         const r = rec.distance[e.id];
         const id = `${e.id}Km`;
-        g.insertAdjacentHTML('beforeend', `<div class="cell ${r.km > 0 ? 'filled' : 'empty'}"><span class="cell-name">${esc(e.name)}</span><input type="number" class="km" id="${id}" min="0" step="0.1" inputmode="decimal" placeholder="${esc(e.unit || 'км')}" value="${r.km ? r.km : ''}"><span class="cell-u">${esc(e.unit || 'км')}</span></div>`);
+        g.insertAdjacentHTML('beforeend', `<div class="cell ${r.km > 0 ? 'filled' : 'empty'}"><span class="cell-name">${esc(e.name)}</span><input type="number" class="km" id="${id}" min="0" step="0.1" inputmode="decimal" placeholder="${esc(e.unit || 'км')}" value="${r.km ? r.km : ''}"><span class="cell-u">${esc(e.unit || 'км')}</span>${r.km > 0 ? timeBadge(r.t) : ''}</div>`);
         const num = g.querySelector('input.km');
         num.addEventListener('change', () => {
           const x = Store.view(currentDate);
           const km = Math.max(0, parseFloat(String(num.value).replace(',', '.')) || 0);
-          x.distance[e.id].km = Math.round(km * 100) / 100;
-          x.distance[e.id].done = km > 0;
-          commit(x); renderSummary();
+          const d = x.distance[e.id], prev = d.km || 0;
+          d.km = Math.round(km * 100) / 100;
+          d.done = km > 0;
+          // v1.19: a new or changed distance gets the current time; clearing it drops the time
+          if (!(km > 0)) delete d.t;
+          else if (!(d.t > 0) && prev <= 0) d.t = Date.now();   // first entry; editing an existing value keeps its time
+          commit(x); renderToday();
         });
       }
       box.appendChild(g);
@@ -68,6 +72,8 @@
     renderSummary();
   }
 
+  /** v1.19: HH:MM of when the entry was recorded; nothing for older entries without a time */
+  function timeBadge(t) { const s = fmtHM(t); return s ? `<span class="cell-time" title="Время записи">${s}</span>` : ''; }
   function commit(rec) { Store.put(rec); renderSummary(); Reminders.reschedule(); }
   window.FT.refreshToday = () => { renderToday(); };
 

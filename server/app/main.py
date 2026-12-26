@@ -101,6 +101,7 @@ class Cell(BaseModel):
     reps: int = Field(ge=1, le=10000)
     id: str | None = Field(default=None, max_length=64)
     src: Literal["manual", "auto"] | None = None
+    t: int | None = Field(default=None, ge=0, description="v1.19: when the set was done, ms since epoch (absent for older entries)")
 
 
 class SetsEntry(BaseModel):
@@ -113,6 +114,7 @@ class SetsEntry(BaseModel):
 class DistanceEntry(BaseModel):
     done: bool = False
     km: float = Field(default=0, ge=0, le=1000)
+    t: int | None = Field(default=None, ge=0, description="v1.19: when the distance was last recorded, ms since epoch")
 
 
 class DayRecord(BaseModel):
